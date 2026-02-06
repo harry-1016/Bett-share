@@ -1,0 +1,320 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="description" content="View cricket and tennis bets">
+    <meta name="theme-color" content="#0a0e1a">
+    <title>Betting Tracker</title>
+    
+    <!-- Firebase SDKs -->
+    <script src="https://www.gstatic.com/firebasejs/9.22.0/firebase-app-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/9.22.0/firebase-firestore-compat.js"></script>
+    
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+        
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            background: #0a0e1a;
+            color: white;
+            min-height: 100vh;
+            padding: 1rem;
+        }
+        
+        .container {
+            max-width: 1200px;
+            margin: 0 auto;
+        }
+        
+        .header {
+            background: linear-gradient(135deg, rgba(0, 212, 255, 0.1) 0%, rgba(123, 47, 247, 0.1) 100%);
+            border: 1px solid rgba(0, 212, 255, 0.2);
+            border-radius: 20px;
+            padding: 2rem;
+            margin-bottom: 2rem;
+        }
+        
+        .title {
+            font-size: 2rem;
+            font-weight: 800;
+            background: linear-gradient(135deg, #00d4ff 0%, #7b2ff7 100%);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            margin-bottom: 0.5rem;
+        }
+        
+        .subtitle {
+            color: #8b92b0;
+        }
+        
+        .bet-card {
+            background: linear-gradient(135deg, rgba(255, 255, 255, 0.05) 0%, rgba(255, 255, 255, 0.02) 100%);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            border-radius: 16px;
+            padding: 1.5rem;
+            margin-bottom: 1rem;
+        }
+        
+        .bet-title {
+            font-size: 1.25rem;
+            font-weight: 700;
+            margin-bottom: 0.5rem;
+        }
+        
+        .bet-details {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+            gap: 1rem;
+            margin-top: 1rem;
+        }
+        
+        .detail-label {
+            color: #8b92b0;
+            font-size: 0.75rem;
+            font-weight: 600;
+            text-transform: uppercase;
+        }
+        
+        .detail-value {
+            font-size: 1.125rem;
+            font-weight: 700;
+            margin-top: 0.25rem;
+        }
+        
+        .badge {
+            display: inline-block;
+            padding: 0.25rem 0.75rem;
+            border-radius: 8px;
+            font-size: 0.75rem;
+            font-weight: 600;
+            text-transform: uppercase;
+            margin-right: 0.5rem;
+        }
+        
+        .badge-cricket {
+            background: rgba(34, 197, 94, 0.2);
+            color: #22c55e;
+        }
+        
+        .badge-tennis {
+            background: rgba(59, 130, 246, 0.2);
+            color: #3b82f6;
+        }
+        
+        .badge-pending {
+            background: rgba(250, 204, 21, 0.2);
+            color: #facc15;
+        }
+        
+        .badge-won {
+            background: rgba(34, 197, 94, 0.2);
+            color: #22c55e;
+        }
+        
+        .badge-lost {
+            background: rgba(239, 68, 68, 0.2);
+            color: #ef4444;
+        }
+        
+        .empty-state {
+            text-align: center;
+            padding: 3rem;
+            color: #8b92b0;
+        }
+        
+        .sync-status {
+            display: inline-block;
+            padding: 0.5rem 1rem;
+            border-radius: 8px;
+            font-size: 0.875rem;
+            font-weight: 600;
+            margin-bottom: 1rem;
+        }
+        
+        .sync-status.synced {
+            background: rgba(34, 197, 94, 0.2);
+            color: #22c55e;
+        }
+        
+        .sync-status.syncing {
+            background: rgba(250, 204, 21, 0.2);
+            color: #facc15;
+        }
+        
+        .sync-status.error {
+            background: rgba(239, 68, 68, 0.2);
+            color: #ef4444;
+        }
+    </style>
+</head>
+<body>
+    <div id="root"></div>
+
+    <script>
+        // Firebase Configuration
+        const firebaseConfig = {
+            apiKey: "AIzaSyCkmo-yTbEd8LE6XtAPsJkmstLos7wlUew",
+            authDomain: "bet-sharing.firebaseapp.com",
+            projectId: "bet-sharing",
+            storageBucket: "bet-sharing.firebasestorage.app",
+            messagingSenderId: "21069245479",
+            appId: "1:21069245479:web:a851ffb095ddb1b93a7202"
+        };
+
+        // Initialize Firebase
+        let db = null;
+        let firebaseInitialized = false;
+
+        try {
+            firebase.initializeApp(firebaseConfig);
+            db = firebase.firestore();
+            firebaseInitialized = true;
+            console.log('✅ Firebase initialized');
+        } catch (error) {
+            console.error('❌ Firebase initialization failed:', error);
+        }
+
+        // State
+        let bets = [];
+        let syncStatus = 'syncing';
+
+        // Load bets from Firebase
+        function loadBets() {
+            if (!firebaseInitialized || !db) {
+                syncStatus = 'error';
+                render();
+                return;
+            }
+
+            db.collection('bets')
+                .orderBy('timestamp', 'desc')
+                .onSnapshot((snapshot) => {
+                    bets = [];
+                    const today = new Date();
+                    today.setHours(0, 0, 0, 0);
+                    
+                    snapshot.forEach((doc) => {
+                        const data = doc.data();
+                        const betDate = data.timestamp?.toDate() || new Date();
+                        betDate.setHours(0, 0, 0, 0);
+                        
+                        // Only show today's bets
+                        if (betDate.getTime() === today.getTime()) {
+                            bets.push({
+                                id: doc.id,
+                                sport: data.sport,
+                                match: data.match,
+                                bet: data.bet,
+                                stake: parseFloat(data.stake),
+                                odds: parseFloat(data.odds),
+                                potentialReturn: parseFloat(data.potentialReturn),
+                                outcome: data.outcome || 'pending',
+                                profit: parseFloat(data.profit || 0),
+                                timestamp: data.timestamp?.toDate() || new Date()
+                            });
+                        }
+                    });
+                    
+                    syncStatus = 'synced';
+                    render();
+                }, (error) => {
+                    console.error('Error loading bets:', error);
+                    syncStatus = 'error';
+                    render();
+                });
+        }
+
+        // Render UI
+        function render() {
+            const root = document.getElementById('root');
+            
+            let statusBadge = '';
+            if (syncStatus === 'synced') {
+                statusBadge = '<div class="sync-status synced">🟢 Live</div>';
+            } else if (syncStatus === 'syncing') {
+                statusBadge = '<div class="sync-status syncing">🟡 Connecting...</div>';
+            } else {
+                statusBadge = '<div class="sync-status error">🔴 Connection Error</div>';
+            }
+            
+            let content = `
+                <div class="container">
+                    <div class="header">
+                        <h1 class="title">🎯 Today's Bets</h1>
+                        <p class="subtitle">${new Date().toLocaleDateString('en-IN', { 
+                            weekday: 'long', 
+                            year: 'numeric', 
+                            month: 'long', 
+                            day: 'numeric' 
+                        })}</p>
+                    </div>
+                    
+                    ${statusBadge}
+            `;
+            
+            if (bets.length === 0) {
+                content += `
+                    <div class="empty-state">
+                        <div style="font-size: 4rem;">📭</div>
+                        <h2 style="margin-top: 1rem;">No bets today</h2>
+                        <p style="margin-top: 0.5rem;">Check back later for updates</p>
+                    </div>
+                `;
+            } else {
+                bets.forEach(bet => {
+                    const sportBadge = bet.sport === 'Cricket' ? 'badge-cricket' : 'badge-tennis';
+                    const outcomeBadge = `badge-${bet.outcome}`;
+                    
+                    content += `
+                        <div class="bet-card">
+                            <div>
+                                <span class="badge ${sportBadge}">${bet.sport}</span>
+                                <span class="badge ${outcomeBadge}">${bet.outcome}</span>
+                            </div>
+                            <div class="bet-title">${bet.match}</div>
+                            <div style="color: #8b92b0; margin-bottom: 1rem;">${bet.bet}</div>
+                            
+                            <div class="bet-details">
+                                <div>
+                                    <div class="detail-label">Stake</div>
+                                    <div class="detail-value">₹${bet.stake.toLocaleString()}</div>
+                                </div>
+                                <div>
+                                    <div class="detail-label">Odds</div>
+                                    <div class="detail-value">${bet.odds}</div>
+                                </div>
+                                <div>
+                                    <div class="detail-label">Potential Return</div>
+                                    <div class="detail-value">₹${bet.potentialReturn.toLocaleString()}</div>
+                                </div>
+                                ${bet.outcome !== 'pending' ? `
+                                <div>
+                                    <div class="detail-label">Profit/Loss</div>
+                                    <div class="detail-value" style="color: ${bet.profit >= 0 ? '#22c55e' : '#ef4444'}">
+                                        ${bet.profit >= 0 ? '+' : ''}₹${bet.profit.toLocaleString()}
+                                    </div>
+                                </div>
+                                ` : ''}
+                            </div>
+                        </div>
+                    `;
+                });
+            }
+            
+            content += '</div>';
+            root.innerHTML = content;
+        }
+
+        // Initialize
+        render();
+        if (firebaseInitialized) {
+            loadBets();
+        }
+    </script>
+</body>
+</html>
